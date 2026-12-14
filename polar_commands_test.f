@@ -10,7 +10,6 @@ s" " $value polar.command.sent
 s" 0" $value polar.command.reply
 true value polar.command.send-ok
 0 value polar.command.reads
-create polar.command.busy 127 c, '#' c,
 
 : writesock { caddr length socket -- sent ior }
 \ Capture the protocol string; a simulated failed write must prevent receive.
@@ -45,11 +44,6 @@ T{ 10u.SlewToPolarAlignmentTarget s" 0" compare }T 0 ==
 T{ polar.command.sent s" :MSap#" compare }T 0 ==
 s" 4Parked#" $-> polar.command.reply
 T{ 10u.SlewToPolarAlignmentTarget s" 4Parked#" compare }T 0 ==
-polar.command.busy 2 $-> polar.command.reply
-T{ 10u.SlewProgress polar.command.busy 2 compare }T 0 ==
-T{ polar.command.sent s" :D#" compare }T 0 ==
-s" #" $-> polar.command.reply
-T{ 10u.SlewProgress s" #" compare }T 0 ==
 \ Reuse the existing dual-axis commands, rather than inventing a second API.
 s" 1" $-> polar.command.reply
 T{ 10u.DualAxisTrackingOff s" 1" compare }T 0 ==
@@ -71,6 +65,6 @@ false -> polar.command.send-ok
 T{ 10u.SlewToPolarAlignmentTarget nip polar.command.reads }T 0 0 ==
 true -> polar.command.send-ok
 s" " $-> polar.command.reply
-T{ 10u.SlewProgress nip }T 0 ==
+T{ 10u.SlewToPolarAlignmentTarget nip }T 0 ==
 AUTO-PRESENTATION
 Tend

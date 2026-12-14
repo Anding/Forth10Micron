@@ -31,10 +31,12 @@ slew monitoring without starting tracking. Callers can retry on a later
 iteration. `ForthTelescopeMount_test1.f` checks attachment, UTC dates and a
 rejected target using mocks, without contacting hardware.
 
-Slews use the common readiness wait and report their final status rather
+Ordinary slews use the common readiness wait and report their final status rather
 than constructing continuous progress strings.
 
 ## Polar-alignment protocol
+
+`gotoPolarAlignmentTarget ( RA_J2000 Dec_J2000 -- ready? )` is the blocking counterpart to `goto`: announce the target, use the same checked J2000-to-current target setter, check the special slew reply, display progress and report final status. It returns true only after slewing and settling finish; an error reports and returns false. Unlike ordinary `goto`, it never unparks or starts tracking. Disable dual-axis tracking before calling. The settling query is private to the mount implementation.
 
 These are raw synchronous commands returning `( -- caddr u )`, except the target setters which take `( caddr u -- caddr u )`. They do not select a star, wait for a slew, manage a model or restore tracking policy.
 
@@ -44,8 +46,7 @@ These are raw synchronous commands returning `( -- caddr u )`, except the target
 | `10u.DualAxisTrackingMode` | `:Gdat#` | Query the dual-axis setting: bare `0` or `1`. |
 | `10u.DualAxisTrackingOff`, `10u.DualAxisTrackingOn` | `:Sdat0#`, `:Sdat1#` | Change the dual-axis setting: bare `1` accepts, `0` rejects. Off does not mean stop sidereal tracking. |
 | `10u.SlewToPolarAlignmentTarget` | `:MSap#` | Perform the deliberate polar-alignment offset slew. Bare `0` accepts; failures return `1`–`5` followed by text and `#`. |
-| `10u.SlewProgress` | `:D#` | Byte `127` followed by `#` while moving or settling; `#` when complete. |
 | `10u.ModelAlignmentInfo` | `:getain#` | Inspect the active model's axis direction, polar error and estimated adjustment turns. |
 
-The polar-alignment slew requires an equatorial mount, firmware 2.15.16 or later and an active model with at least two alignment stars (more are recommended). Supply suitable current coordinates and disable dual-axis tracking before the special slew. Centre with the mechanical mount altitude/azimuth knobs, not ordinary goto or motor nudges. Physical adjustment invalidates the model; clearing/rebuilding it and subsequent tracking policy remain caller/operator decisions. `polar_commands_test.f` checks command transport and raw reply preservation without hardware.
+The polar-alignment slew requires an equatorial mount, firmware 2.15.16 or later and an active model with at least two alignment stars (more are recommended). Supply suitable current coordinates to the raw command (J2000 to the blocking word) and disable dual-axis tracking before the special slew. Centre with the mechanical mount altitude/azimuth knobs, not ordinary goto or motor nudges. Physical adjustment invalidates the model; clearing/rebuilding it and subsequent tracking policy remain caller/operator decisions. `polar_commands_test.f` checks command transport and raw reply preservation; `ForthTelescopeMount_test1.f` checks the blocking slew, settling and failure paths without hardware.
  

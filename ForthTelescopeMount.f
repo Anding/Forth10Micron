@@ -67,6 +67,28 @@ synonym remove-mount 10u.disconnect ( -- )
 	(wait-mount) drop
 ;
 
+: (wait-polar-alignment) ( -- ready? )
+\ Wait through the special slew and settling before allowing camera previews.
+\ D returns # when ready, or byte 127 followed by # while moving/settling.
+\ Keep this protocol detail here; Gstat alone can report tracking too early.
+\ A failed send or missing/malformed reply reports failure, never readiness.
+    begin
+        s" :D#" (10u.tell) 0= if false exit then
+        10u.ask
+        2dup s" #" compare 0= if 2drop true exit then
+        dup 2 = if
+            drop dup c@ 127 = swap 1+ c@ '#' = and
+        else
+            2drop false
+        then
+        0= if
+            -1 10u.error! s" Invalid mount settling response" .E>
+            false exit
+        then
+        250 ms
+    again
+;
+
 : mount-date? ( -- YYMMDD valid?)
 \ Convert the mount's MM/DD/YY UTC date to AstroCalc finite-fraction format.
 	10u.utcdatetime 8 min '/' >number3~? 0= if
@@ -253,6 +275,30 @@ s" " $value 10u.RMSerror
 	(wait-mount) -... 0= if exit then
 	10u.StartTracking
 	.mount-status
+;
+
+: gotoPolarAlignmentTarget { target-ra target-dec -- ready? }
+\ Announce and slew to a J2000 polar-alignment target, blocking until settled.
+\ Follow goto's checked target/reply, progress display and final status flow.
+\ Unlike goto, never unpark or start tracking: the operator must prepare the
+\ active model and disable dual-axis tracking before calling this word.
+\ MSap deliberately offsets the star for mechanical altitude/azimuth centring.
+\ Return true only after settling; false prevents a caller starting previews
+\ after a rejected target/slew or failed wait. Model rebuilding is separate.
+    s" Goto polar-alignment RA " $-> 10u.str1
+    target-ra ~RA$ $+> 10u.str1
+    s"  Dec " $+> 10u.str1
+    target-dec ~DEC$ $+> 10u.str1
+    10u.str1 .>
+    target-ra target-dec (mount-equatorial-target) 0= if false exit then
+    10u.SlewToPolarAlignmentTarget ( caddr u )
+    dup 0= if 2drop s" No polar-alignment slew response" .E> false exit then
+    over c@ '0' <> if .E> false exit then
+    2drop
+    s" Mount slewing..." ...>
+    (wait-polar-alignment) -... 0= if false exit then
+    .mount-status
+    true
 ;
 
 : need-flip? ( -- flag)
