@@ -1,6 +1,7 @@
 \ Hardware-free attachment, target and blocking slew checks.
-\ Ordinary slews retain their unpark/tracking policy. The polar slew must
-\ wait through settling without changing either policy or accepting errors.
+\ Both equatorial goto words unpark and wait through slewing and settling.
+\ Ordinary goto preserves dual-axis tracking; the polar goto disables it.
+\ Neither returns a flag, even after reporting a failed command.
 NEED Forth10Micron
 NEED simple-tester
 ' 10u.SetMeridianLimitSlews constant test.slew-command
@@ -14,8 +15,12 @@ NEED simple-tester
 0 value test.policy
 0 value test.polar-mode
 0 value test.polar-slews
+0 value test.equatorial-slews
 0 value test.polar-writes
 0 value test.polar-polls
+0 value test.status-reads
+0 value test.dual-changes
+false value test.dual-axis
 s" " $value test.polar.commands
 create test.polar-moving 127 c, '#' c,
 
@@ -31,7 +36,11 @@ create test.polar-moving 127 c, '#' c,
         test.polar-writes 1+ -> test.polar-writes
         test.polar-mode 8 <> exit
     then
-    2dup s" :PO#" compare 0= if test.unparks 1+ -> test.unparks then
+    2dup s" :PO#" compare 0= if
+        2drop s" PO;" $+> test.polar.commands
+        test.unparks 1+ -> test.unparks
+        test.polar-mode 11 <> exit
+    then
     2drop -1 -> test.high-precision -1
 ;
 
@@ -58,6 +67,7 @@ create test.polar-moving 127 c, '#' c,
 : 10u.status ( -- caddr u )
 \ Supply the tracking status for the attachment announcement.
     s" STATUS;" $+> test.polar.commands
+    test.status-reads 1+ -> test.status-reads
     s" 0#"
 ;
 
@@ -83,22 +93,34 @@ create test.polar-moving 127 c, '#' c,
 : 10u.SlewToHorizonTarget ( -- caddr u )
 \ Simulate an accepted slew so reporting and wait cleanup can run offline.
     test.slews 1+ -> test.slews s" 0" ;
+: test.slew-reply ( -- caddr u )
+\ Supply the same acceptance/rejection/missing response for either goto.
+    test.polar-mode 4 = if s" 4Parked#" exit then
+    test.polar-mode 5 = if s" " exit then
+    s" 0" ;
 : 10u.SlewToEquatorialTarget ( -- caddr u )
-\ Use the same simulated response for equatorial motion.
-    10u.SlewToHorizonTarget ;
+\ Record ordinary equatorial motion separately from the polar request.
+    test.slews 1+ -> test.slews
+    test.equatorial-slews 1+ -> test.equatorial-slews
+    s" MS;" $+> test.polar.commands test.slew-reply ;
 : 10u.SlewToPolarAlignmentTarget ( -- caddr u )
 \ Supply acceptance, rejection or no reply at the raw special-slew boundary.
     test.polar-slews 1+ -> test.polar-slews
     s" MSap;" $+> test.polar.commands
-    test.polar-mode 4 = if s" 4Parked#" exit then
-    test.polar-mode 5 = if s" " exit then
-    s" 0" ;
+    test.slew-reply ;
 : 10u.StartTracking ( -- )
 \ Record tracking policy without issuing a transport command.
     test.tracking 1+ -> test.tracking ;
 : 10u.DualAxisTrackingOn ( -- caddr u )
-\ Record configuration order without transport.
+\ Record configuration order and expose any unwanted change by ordinary goto.
+    test.dual-changes 1+ -> test.dual-changes true -> test.dual-axis
     1 -> test.policy s" 1" ;
+: 10u.DualAxisTrackingOff ( -- caddr u )
+\ Record the polar goto's policy before unpark; mode ten rejects the change.
+    test.dual-changes 1+ -> test.dual-changes
+    s" DUAL-OFF;" $+> test.polar.commands
+    test.polar-mode 10 = if s" 0" exit then
+    false -> test.dual-axis s" 1" ;
 : 10u.WeatherUpdatesOn ( -- caddr u )
 \ Record weather policy after dual-axis selection.
     test.policy 10 * 2 + -> test.policy s" 1" ;
@@ -117,29 +139,40 @@ create test.polar-moving 127 c, '#' c,
 include "%idir%\ForthTelescopeMount.f"
 
 : test.polar-reset ( -- )
-\ Reset only polar-test input and observations; retain the old slew counters
-\ so accidental unparking, tracking starts or configuration remain visible.
+\ Reset per-goto observations, retaining the current dual-axis setting and
+\ cumulative counters so each command's policy and side effects stay visible.
     0 -> test.polar-mode
-    0 -> test.polar-slews 0 -> test.polar-writes 0 -> test.polar-polls
+    0 -> test.polar-slews 0 -> test.equatorial-slews
+    0 -> test.polar-writes 0 -> test.polar-polls
+    0 -> test.status-reads 0 -> test.dual-changes
     s" " $-> test.polar.commands
 ;
 
-: test.polar-failures? { | unparks tracking policy -- flag }
+: test.goto-failures? { xt | unparks tracking -- flag }
 \ Every rejected target, rejected/missing slew and failed settling exchange
-\ must return false, balance the stack and close the progress display.
-    test.unparks to unparks test.tracking to tracking test.policy to policy
-    10 1 do
-        test.polar-reset i -> test.polar-mode
-        22 30 00 RA 00 00 00 Dec gotoPolarAlignmentTarget if
-            false unloop exit
+\ must return normally with no result, no final-status report and no open
+\ progress display. Mode ten applies only to the polar dual-axis command.
+    test.unparks to unparks test.tracking to tracking
+    12 1 do
+        i 10 = xt ['] goto = and 0= if
+            test.polar-reset i -> test.polar-mode
+            22 30 00 RA 00 00 00 Dec xt execute
+            vt.status-active test.status-reads or if false unloop exit then
+            i 4 < i 10 >= or if
+                test.polar-slews test.equatorial-slews or if false unloop exit then
+            then
+            i 6 < i 10 >= or if
+                test.polar-writes if false unloop exit then
+            then
+            i 8 = if test.polar-polls if false unloop exit then then
+            xt ['] goto = if
+                test.dual-changes if false unloop exit then
+            else
+                test.dual-changes i 4 < if 0 else 1 then <> if false unloop exit then
+            then
         then
-        vt.status-active if false unloop exit then
-        i 4 < if test.polar-slews if false unloop exit then then
-        i 6 < if test.polar-writes if false unloop exit then then
-        i 8 = if test.polar-polls if false unloop exit then then
     loop
-    test.unparks unparks =
-    test.tracking tracking = and test.policy policy = and
+    test.unparks unparks 7 + = test.tracking tracking = and
 ;
 
 Tstart
@@ -155,14 +188,20 @@ T{ test.slews test.tracking test.unparks }T 0 0 0 ==
 -1 -> test.target-accepted
 T{ 123 45 00 00 Alt 180 00 00 Az gotoAltAz }T 123 ==
 T{ test.slews test.tracking test.unparks vt.status-active }T 1 1 1 0 ==
+test.polar-reset
+false -> test.dual-axis
 T{ 123 22 30 00 RA 00 00 00 Dec goto }T 123 ==
 T{ test.slews test.tracking test.unparks vt.status-active }T 2 1 2 0 ==
-\ Like goto, convert and set the target, slew, show progress and final status.
-\ Unlike goto, return readiness and leave unpark/tracking policy untouched.
+T{ test.dual-changes test.dual-axis test.polar-polls }T 0 false 2 ==
+T{ test.polar.commands s" DATE;DEC;RA;PO;MS;D;D;STATUS;" compare }T 0 ==
+\ Both commands leave the stack unchanged and use the same settling query.
+\ Only the polar command disables dual-axis tracking, before unparking.
 test.polar-reset
-T{ 123 22 30 00 RA 00 00 00 Dec gotoPolarAlignmentTarget }T 123 true ==
+true -> test.dual-axis
+T{ 123 22 30 00 RA 00 00 00 Dec gotoPolarAlignmentTarget }T 123 ==
 T{ test.polar-slews test.polar-polls vt.status-active }T 1 2 0 ==
-T{ test.polar.commands s" DATE;DEC;RA;MSap;D;D;STATUS;" compare }T 0 ==
-T{ test.unparks test.tracking test.policy }T 2 1 12345 ==
-T{ test.polar-failures? }T true ==
+T{ test.polar.commands s" DATE;DEC;RA;DUAL-OFF;PO;MSap;D;D;STATUS;" compare }T 0 ==
+T{ test.unparks test.tracking test.dual-changes test.dual-axis }T 3 1 1 false ==
+T{ 123 ' goto test.goto-failures? }T 123 true ==
+T{ 123 ' gotoPolarAlignmentTarget test.goto-failures? }T 123 true ==
 Tend

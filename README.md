@@ -10,7 +10,7 @@ The mount is connected by a fixed IP, wired Ethernet connection.  The 10Micron u
 `add-mount` attaches only. `configure-mount` selects dual-axis tracking,
 weather updates and sidereal rate, then desired meridian limits (slews 0,
 tracking 5 degrees). It never unparks, slews or starts stopped tracking.
-Accepted explicit `goto`/`gotoAltAz` requests unpark immediately before slewing.
+Accepted explicit `goto`, `gotoAltAz` and `gotoPolarAlignmentTarget` requests unpark immediately before slewing.
 `mount.default.*` values are desired policy, not cached settings.
 
 An empty alignment-count reply records an empty `ALGNSTRS` value rather than
@@ -26,17 +26,16 @@ semantics are inferred. `10u.disconnect` closes the socket without motion.
 `transport_test.f` mocks VFX's actual len/ior contract and checks these paths.
 `10u.?abort` is a compatibility name for reporting only. Empty replies have
 length zero. Rejected target coordinates, invalid UTC dates and failed
-unpark writes prevent dependent slew commands; invalid status replies stop
+unpark writes prevent dependent slew commands; invalid status or settling replies stop
 slew monitoring without starting tracking. Callers can retry on a later
 iteration. `ForthTelescopeMount_test1.f` checks attachment, UTC dates and a
 rejected target using mocks, without contacting hardware.
 
-Ordinary slews use the common readiness wait and report their final status rather
-than constructing continuous progress strings.
+Equatorial `goto` and `gotoPolarAlignmentTarget` take J2000 coordinates, use the same JNOW conversion without proper motion, unpark, block through slewing and settling with the same private wait, and report final status. Both have stack effect `( RA Dec -- )`; ordinary errors report and return normally. Ordinary `goto` leaves the dual-axis tracking setting unchanged.
 
 ## Polar-alignment protocol
 
-`gotoPolarAlignmentTarget ( RA_J2000 Dec_J2000 -- ready? )` is the blocking counterpart to `goto`: announce the target, use the same checked J2000-to-current target setter, check the special slew reply, display progress and report final status. It returns true only after slewing and settling finish; an error reports and returns false. Unlike ordinary `goto`, it never unparks or starts tracking. Disable dual-axis tracking before calling. The settling query is private to the mount implementation.
+`gotoPolarAlignmentTarget ( RA_J2000 Dec_J2000 -- )` is the blocking polar-alignment counterpart to `goto`. It disables dual-axis tracking internally before unparking and issuing the deliberate offset slew. It leaves dual-axis tracking off afterwards and does not manage the pointing model. Like ordinary `goto`, it returns no result, including after a reported error.
 
 These are raw synchronous commands returning `( -- caddr u )`, except the target setters which take `( caddr u -- caddr u )`. They do not select a star, wait for a slew, manage a model or restore tracking policy.
 

@@ -67,8 +67,8 @@ synonym remove-mount 10u.disconnect ( -- )
 	(wait-mount) drop
 ;
 
-: (wait-polar-alignment) ( -- ready? )
-\ Wait through the special slew and settling before allowing camera previews.
+: (wait-slew) ( -- ready? )
+\ Wait through an equatorial or polar-alignment slew and its settling time.
 \ D returns # when ready, or byte 127 followed by # while moving/settling.
 \ Keep this protocol detail here; Gstat alone can report tracking too early.
 \ A failed send or missing/malformed reply reports failure, never readiness.
@@ -241,7 +241,8 @@ s" " $value 10u.RMSerror
 ;
 
 : goto { target-ra target-dec -- }
-\ Announce a J2000 equatorial target and show progress until the slew finishes.
+\ Announce a J2000 target and block through slewing and settling.
+\ Preserve the current dual-axis tracking setting; no proper motion is applied.
     s" Goto RA " $-> 10u.str1
     target-ra ~RA$ $+> 10u.str1
     s"  Dec " $+> 10u.str1
@@ -254,7 +255,7 @@ s" " $value 10u.RMSerror
 	over c@ '0' <> IF .E> exit THEN
 	2drop
 	s" Mount slewing..." ...>
-	(wait-mount) -... 0= if exit then
+	(wait-slew) -... 0= if exit then
 	.mount-status
 ;
 
@@ -277,28 +278,29 @@ s" " $value 10u.RMSerror
 	.mount-status
 ;
 
-: gotoPolarAlignmentTarget { target-ra target-dec -- ready? }
+: gotoPolarAlignmentTarget { target-ra target-dec -- }
 \ Announce and slew to a J2000 polar-alignment target, blocking until settled.
-\ Follow goto's checked target/reply, progress display and final status flow.
-\ Unlike goto, never unpark or start tracking: the operator must prepare the
-\ active model and disable dual-axis tracking before calling this word.
+\ Like goto, convert without proper motion, unpark, check the slew reply,
+\ show progress, wait through settling and report final status.
+\ Disable dual-axis tracking before unparking; leave it off afterwards.
 \ MSap deliberately offsets the star for mechanical altitude/azimuth centring.
-\ Return true only after settling; false prevents a caller starting previews
-\ after a rejected target/slew or failed wait. Model rebuilding is separate.
+\ The operator prepares the active model and rebuilds it after adjustment.
+\ Errors report and return normally, with no result on the data stack.
     s" Goto polar-alignment RA " $-> 10u.str1
     target-ra ~RA$ $+> 10u.str1
     s"  Dec " $+> 10u.str1
     target-dec ~DEC$ $+> 10u.str1
     10u.str1 .>
-    target-ra target-dec (mount-equatorial-target) 0= if false exit then
+    target-ra target-dec (mount-equatorial-target) 0= if exit then
+    10u.DualAxisTrackingOff 10u.accepted? 0= if exit then
+    s" :PO#" (10u.tell) 0= if exit then
     10u.SlewToPolarAlignmentTarget ( caddr u )
-    dup 0= if 2drop s" No polar-alignment slew response" .E> false exit then
-    over c@ '0' <> if .E> false exit then
+    dup 0= if 2drop s" No polar-alignment slew response" .E> exit then
+    over c@ '0' <> if .E> exit then
     2drop
     s" Mount slewing..." ...>
-    (wait-polar-alignment) -... 0= if false exit then
+    (wait-slew) -... 0= if exit then
     .mount-status
-    true
 ;
 
 : need-flip? ( -- flag)
