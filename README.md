@@ -33,4 +33,19 @@ rejected target using mocks, without contacting hardware.
 
 Slews use the common readiness wait and report their final status rather
 than constructing continuous progress strings.
+
+## Polar-alignment protocol
+
+These are raw synchronous commands returning `( -- caddr u )`, except the target setters which take `( caddr u -- caddr u )`. They do not select a star, wait for a slew, manage a model or restore tracking policy.
+
+| Word | Protocol | Reply / purpose |
+| --- | --- | --- |
+| `10u.SetTargetRA`, `10u.SetTargetDec` | `:Sr…#`, `:Sd…#` | Set current apparent target coordinates; `1` accepts, `0` rejects. `(mount-equatorial-target)` provides the existing checked J2000-to-current bridge. |
+| `10u.DualAxisTrackingMode` | `:Gdat#` | Query the dual-axis setting: bare `0` or `1`. |
+| `10u.DualAxisTrackingOff`, `10u.DualAxisTrackingOn` | `:Sdat0#`, `:Sdat1#` | Change the dual-axis setting: bare `1` accepts, `0` rejects. Off does not mean stop sidereal tracking. |
+| `10u.SlewToPolarAlignmentTarget` | `:MSap#` | Perform the deliberate polar-alignment offset slew. Bare `0` accepts; failures return `1`–`5` followed by text and `#`. |
+| `10u.SlewProgress` | `:D#` | Byte `127` followed by `#` while moving or settling; `#` when complete. |
+| `10u.ModelAlignmentInfo` | `:getain#` | Inspect the active model's axis direction, polar error and estimated adjustment turns. |
+
+The polar-alignment slew requires an equatorial mount, firmware 2.15.16 or later and an active model with at least two alignment stars (more are recommended). Supply suitable current coordinates and disable dual-axis tracking before the special slew. Centre with the mechanical mount altitude/azimuth knobs, not ordinary goto or motor nudges. Physical adjustment invalidates the model; clearing/rebuilding it and subsequent tracking policy remain caller/operator decisions. `polar_commands_test.f` checks command transport and raw reply preservation without hardware.
  

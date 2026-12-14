@@ -91,6 +91,15 @@ s" :PO#" MAKE-QUIET-COMMAND 	10u.Unpark
 s" :Sd" MAKE-DATA-COMMAND 		10u.SetTargetDec
 s" :Sr" MAKE-DATA-COMMAND		10u.SetTargetRA
 s" :MS#"  MAKE-COMMAND			10u.SlewToEquatorialTarget \ starts tracking
+\ Polar alignment uses the Sr/Sd target but deliberately offsets the star.
+\ Equatorial mounts, firmware >= 2.15.16, active model with >= 2 stars.
+\ Disable dual-axis tracking first; centre mechanically, then rebuild the
+\ invalidated model separately. Returns bare 0 when accepted, or 1..5 plus
+\ error text and #. Acceptance is not evidence that motion has finished.
+s" :MSap#" MAKE-COMMAND           10u.SlewToPolarAlignmentTarget
+\ Return # when slewing AND settling have finished, otherwise byte 127 and #.
+\ Unlike Gstat, this query includes the mount's settling interval.
+s" :D#" MAKE-COMMAND              10u.SlewProgress
 s" :Sa" MAKE-DATA-COMMAND 		10u.SetTargetAlt
 s" :Sz" MAKE-DATA-COMMAND		10u.SetTargetAz
 s" :MA#"  MAKE-COMMAND			10u.SlewToHorizonTarget \ no tracking
